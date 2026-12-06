@@ -1,16 +1,13 @@
 /*
- * Tasmota (ioBroker sonoff.x) to matterbridge-mqtt, sent through the ioBroker MQTT client (mqtt.x)
+ * Tasmota (ioBroker sonoff.x) to matterbridge-mqtt, sent through the ioBroker MQTT adapter (mqtt.x, server mode)
  *
  * Copyright (c) 2026 baetzst
  * Licensed under the MIT License: https://opensource.org/licenses/MIT
  *
  * Requirements:
  * - ioBroker Sonoff adapter (sonoff.x)
- * - ioBroker MQTT client adapter (mqtt.x) connected to the broker used by matterbridge-mqtt
+ * - ioBroker MQTT adapter (mqtt.x) in server mode, used as broker by matterbridge-mqtt
  * - Matterbridge >= 3.11.0 with plugin matterbridge-mqtt
- *
- * MQTT client adapter settings (subscribe patterns):
- *   matterbridge/+/write/root
  *
  * sendTo cannot set the retain flag, so the broker does not keep config/subscribe/state.
  * The script therefore publishes everything again at start, when the plugin reconnects
@@ -20,7 +17,7 @@
 // ==================== CONFIGURATION ====================
 const CONFIG = {
     sonoffAdapter: 'sonoff.0',               // CHANGE THIS!
-    mqttAdapter: 'mqtt.1',                   // MQTT client adapter instance (CHANGE THIS!)
+    mqttAdapter: 'mqtt.0',                   // ioBroker MQTT adapter instance in server mode = the broker (CHANGE THIS!)
     baseTopic: 'matterbridge',               // = plugin setting "topic", single level without "/"
 
     // Matter device type: 'OnOffPlugInUnit' (outlet), 'OnOffLight', 'MountedOnOffControl'
@@ -32,8 +29,7 @@ const CONFIG = {
     // e.g. { 'Mueckenstecker': 'OnOffPlugInUnit', 'Dual_1': 'OnOffLight' }
     deviceTypes: {},
 
-    // Detect a Matterbridge restart: the plugin shows up in the client list of the MQTT server
-    brokerAdapter: 'mqtt.0',                 // ioBroker MQTT server instance (state info.connection lists the clients)
+    // Detect a Matterbridge restart: the plugin shows up in the client list of the MQTT server (state info.connection)
     pluginClientId: 'matterbridge-mqtt',     // = plugin setting "clientId" (set it there!), '' = off
     republishMinutes: 5,                     // republish everything every N minutes (0 = off)
     publishDelayMs: 150,                     // pause between MQTT messages
@@ -122,7 +118,7 @@ function scan() {
     devices.forEach((d) => logDebug(`${d.id} "${d.name}" -> ${d.type}`));
 }
 
-// ==================== MQTT (via ioBroker MQTT client) ====================
+// ==================== MQTT (via ioBroker MQTT adapter) ====================
 // One message at a time with a short pause, because bursts of messages got lost in the ioBroker MQTT server.
 let queue = Promise.resolve();
 function publish(topic, payload) {
@@ -203,7 +199,7 @@ function removeAll() {
     log(`Removed ${devices.size} device(s). Set removeAll back to false.`);
 }
 
-// Command from the Matterbridge controller (mqtt.x state of topic <base>/<id>/write/root)
+// Command from the Matterbridge controller (state <mqttAdapter>.<base>.<id>.write.root, created by the MQTT server)
 function handleWrite(deviceId, text) {
     // The MQTT server may replay the last stored write value: ignore it until everything is published
     if (!ready) return;
@@ -251,7 +247,7 @@ on({ id: new RegExp(`^${escapeRe(CONFIG.mqttAdapter)}\\.${escapeRe(CONFIG.baseTo
 
 // Matterbridge restarted: the plugin shows up in the broker's client list again
 if (CONFIG.pluginClientId) {
-    const clientsId = `${CONFIG.brokerAdapter}.info.connection`;
+    const clientsId = `${CONFIG.mqttAdapter}.info.connection`;
     const hasPlugin = () => String(val(clientsId) || '').split(',').map((c) => c.trim()).includes(CONFIG.pluginClientId);
     pluginConnected = hasPlugin();
     log(`Broker clients: "${val(clientsId)}" (looking for "${CONFIG.pluginClientId}")`);
@@ -269,7 +265,7 @@ if (CONFIG.republishMinutes > 0) {
     setInterval(() => { if (ready) publishAll(); }, CONFIG.republishMinutes * 60 * 1000);
 }
 
-// Give the MQTT client adapter a moment to connect
+// Give the MQTT adapter a moment to start
 setTimeout(() => {
     if (CONFIG.removeAll) removeAll();
     else publishAll();

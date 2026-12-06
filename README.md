@@ -16,25 +16,20 @@ Das Skript liest die Geräte aus dem ioBroker-Adapter `sonoff.x` und legt sie in
 ## Voraussetzungen
 
 - ioBroker mit Adapter `sonoff.x` **ab Version 4.0.0**. Erst ab dieser Version legt der Adapter die MAC-Adresse als Datenpunkt `INFO.Mac` ab (zusammen mit weiteren Netzwerk- und Firmware-Infos). Das Skript erkennt die Geräte darüber und bildet aus der MAC die Geräte-ID, ohne den Datenpunkt findet es kein Gerät.
-- ioBroker-MQTT-Adapter, der mit dem Broker von `matterbridge-mqtt` verbunden ist (Client-Instanz, `mqtt.x`)
+- ioBroker-MQTT-Adapter (`mqtt.x`) im **Server-Modus**. Er dient als Broker für `matterbridge-mqtt`, und das Skript sendet und empfängt direkt über ihn. Eine zusätzliche Client-Instanz ist nicht nötig.
 - Matterbridge **3.11.0 oder neuer** mit dem Plugin `matterbridge-mqtt` (Node.js 22.13, 24 oder 26)
-- Empfohlen: ein ioBroker-MQTT-Server als Broker (für die Neustart-Erkennung, siehe unten)
 
 ## Einrichtung
 
 1. **Plugin installieren.** Im Matterbridge-Frontend `matterbridge-mqtt` installieren und hinzufügen.
 2. **Plugin konfigurieren:**
-   - `host` und `port` des Brokers
+   - `host` und `port` des ioBroker-MQTT-Servers (die IP des ioBroker-Hosts und der Port aus den Einstellungen der MQTT-Instanz)
+   - ggf. Benutzer und Passwort, falls die MQTT-Instanz welche verlangt
    - `topic`: `matterbridge` (einstufig, ohne `/`)
    - `clientId`: ein fester Name, z. B. `matterbridge-mqtt`
-   - `protocolVersion`: `4`, falls der Broker kein MQTT 5 kann (z. B. der ioBroker-MQTT-Server)
-3. **MQTT-Adapter einstellen.** Bei der MQTT-Client-Instanz unter „Subscribe patterns“ eintragen:
-   ```
-   matterbridge/+/write/root
-   ```
-   Darüber kommen die Schaltbefehle aus Matter zurück. `matterbridge/#` ist nicht nötig und legt unnötig viele States an.
-4. **Skript anlegen.** Die Datei `tasmota-matterbridge-mqtt.js` in ioBroker (JavaScript-Adapter) als neues Skript einfügen und oben die `CONFIG` anpassen (mindestens `sonoffAdapter` und `mqttAdapter`).
-5. **Skript starten.** Nach einigen Sekunden erscheinen die Geräte in Matterbridge und können von dort in die Smart-Home-App übernommen werden.
+   - `protocolVersion`: `4` (MQTT 3.1.1), falls die Verbindung mit dem Standardwert 5 nicht klappt
+3. **Skript anlegen.** Die Datei `tasmota-matterbridge-mqtt.js` in ioBroker (JavaScript-Adapter) als neues Skript einfügen und oben die `CONFIG` anpassen (mindestens `sonoffAdapter` und `mqttAdapter`, das ist die Instanz des MQTT-Servers).
+4. **Skript starten.** Nach einigen Sekunden erscheinen die Geräte in Matterbridge und können von dort in die Smart-Home-App übernommen werden.
 
 ## Konfiguration
 
@@ -43,14 +38,13 @@ Alle Einstellungen stehen im Block `CONFIG` am Anfang des Skripts.
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `sonoffAdapter` | `sonoff.0` | Instanz des Sonoff-Adapters |
-| `mqttAdapter` | `mqtt.1` | MQTT-Client-Instanz. Gesendet wird per `sendTo`, es wird nicht auf Datenpunkte dieser Instanz geschrieben. Gelesen werden nur ihre Datenpunkte `<instanz>.matterbridge.<id>.write.root` mit den Schaltbefehlen |
+| `mqttAdapter` | `mqtt.0` | Instanz des ioBroker-MQTT-Servers (der Broker). Gesendet wird per `sendTo`, es wird nicht auf Datenpunkte dieser Instanz geschrieben. Gelesen werden ihre Datenpunkte `<instanz>.matterbridge.<id>.write.root` mit den Schaltbefehlen und ihr Datenpunkt `info.connection` für die Neustart-Erkennung |
 | `baseTopic` | `matterbridge` | Muss zur Plugin-Einstellung `topic` passen, einstufig |
 | `defaultDeviceType` | `OnOffPlugInUnit` | Typ für alle Geräte ohne Treffer bei der Lampenerkennung (Steckdose) |
 | `lightKeywords` | `licht`, `beleuchtung`, `lampe`, `leuchte`, `light`, `lamp` | Steht eines davon im Gerätenamen (Groß-/Kleinschreibung egal), wird das Gerät als Lampe angelegt |
 | `lightDeviceType` | `OnOffLight` | Typ für erkannte Lampen |
 | `deviceTypes` | `{}` | Feste Zuordnung pro Gerät oder Relais, hat Vorrang vor der Erkennung, z. B. `{ 'Mueckenstecker': 'OnOffPlugInUnit', 'Dual_1': 'OnOffLight' }` |
-| `brokerAdapter` | `mqtt.0` | ioBroker-MQTT-**Server**, dessen State `info.connection` die verbundenen Clients auflistet |
-| `pluginClientId` | `matterbridge-mqtt` | Muss zur Plugin-Einstellung `clientId` passen. Leer lassen schaltet die Neustart-Erkennung aus |
+| `pluginClientId` | `matterbridge-mqtt` | Muss zur Plugin-Einstellung `clientId` passen. Das Skript prüft, ob dieser Name in der Clientliste (`info.connection`) der MQTT-Instanz auftaucht. Leer lassen schaltet die Neustart-Erkennung aus |
 | `republishMinutes` | `5` | Alles zusätzlich alle N Minuten neu senden (`0` = aus) |
 | `publishDelayMs` | `150` | Pause zwischen den MQTT-Nachrichten |
 | `removeAll` | `false` | Einmalig auf `true`: entfernt alle vom Skript angelegten Geräte (danach wieder auf `false`) |
@@ -70,12 +64,12 @@ Das Plugin legt Geräte über drei Nachrichten an, die pro Gerät unter `matterb
 2. `subscribe`: Das Gerät möchte Änderungen von Matter erhalten (`OnOff.onOff`).
 3. `state`: aktueller Schaltzustand und Erreichbarkeit.
 
-Die drei Nachrichten werden per `sendTo` (`sendMessage2Client`) über die MQTT-Client-Instanz gesendet, es wird dabei nichts auf Datenpunkte der Instanz geschrieben. Schaltbefehle kommen auf `matterbridge/<id>/write/root` zurück. Die Client-Instanz legt dafür den Datenpunkt `<instanz>.matterbridge.<id>.write.root` an, auf den das Skript reagiert und den Befehl auf das Relais im Sonoff-Adapter schreibt. Rückmeldungen, die nur den eigenen Zustand wiedergeben, werden erkannt und ignoriert, damit nichts doppelt schaltet.
+Die drei Nachrichten werden per `sendTo` (`sendMessage2Client`) über die MQTT-Instanz gesendet, es wird dabei nichts auf Datenpunkte der Instanz geschrieben. Schaltbefehle kommen auf `matterbridge/<id>/write/root` zurück. Der MQTT-Server legt dafür den Datenpunkt `<instanz>.matterbridge.<id>.write.root` an, auf den das Skript reagiert und den Befehl auf das Relais im Sonoff-Adapter schreibt. Rückmeldungen, die nur den eigenen Zustand wiedergeben, werden erkannt und ignoriert, damit nichts doppelt schaltet.
 
-Das Skript sendet mit `sendTo` über die MQTT-Client-Instanz, und `sendTo` kann das Retain-Flag nicht zuverlässig setzen. Der Broker merkt sich die Nachrichten deshalb nicht, und das Plugin braucht nach einem Neustart von Matterbridge `config` und `subscribe` neu. Das Skript sendet darum alles:
+Das Skript sendet mit `sendTo` über die MQTT-Instanz, und `sendTo` kann das Retain-Flag nicht zuverlässig setzen. Der Broker merkt sich die Nachrichten deshalb nicht, und das Plugin braucht nach einem Neustart von Matterbridge `config` und `subscribe` neu. Das Skript sendet darum alles:
 
 - beim Start,
-- sobald das Plugin neu mit dem Broker verbunden ist (Neustart-Erkennung über `info.connection` des MQTT-Servers),
+- sobald das Plugin neu mit dem Broker verbunden ist (Neustart-Erkennung über `info.connection` der MQTT-Instanz),
 - zusätzlich alle `republishMinutes` Minuten als Sicherheitsnetz.
 
 Die Nachrichten gehen einzeln mit kurzer Pause raus. In Tests gingen sonst bei vielen Geräten auf einmal Nachrichten im ioBroker-MQTT-Server verloren.
