@@ -51,6 +51,7 @@ let publishing = false;
 let pendingPublish = false;
 let pluginConnected = false;
 let stopped = false;
+let firstPublish = true;
 
 const logDebug = (msg) => { if (CONFIG.debug) log(msg); };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,7 +186,9 @@ async function publishAll() {
         ready = true;
         devices.forEach((d) => publishState(d));
         await queue;
-        log(`Published ${devices.size} device(s)`);
+        // Log only the first run (or every run with debug on), the periodic republish stays silent
+        if (firstPublish || CONFIG.debug) log(`Published ${devices.size} device(s)`);
+        firstPublish = false;
     } finally {
         publishing = false;
         if (pendingPublish && !stopped) {
