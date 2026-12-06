@@ -2,11 +2,11 @@
 
 ioBroker-Skript, das Tasmota-Geräte (Relais, Steckdosen, Lampen) über das Plugin [`matterbridge-mqtt`](https://github.com/Luligu/matterbridge-mqtt) als Matter-Geräte bereitstellt, zum Beispiel für Apple Home, Google Home, Alexa oder SmartThings.
 
-Das Skript liest die Geräte aus dem ioBroker-Adapter `sonoff.x` und legt sie in Matterbridge an. Es ersetzt die Variante, bei der man Zigbee2MQTT nachbaut, und braucht deshalb keinen Fake-Coordinator mehr.
+Das Skript liest die Geräte aus dem ioBroker-Adapter `sonoff.x` und legt sie in Matterbridge an.
 
 ## Funktionen
 
-- Findet alle Tasmota-Geräte im Adapter `sonoff.x` automatisch (MAC-Adresse und GPIO-Konfiguration).
+- Findet alle Tasmota-Geräte im Adapter `sonoff.x` automatisch (über den Datenpunkt `INFO.Mac` und die GPIO-Konfiguration).
 - Geräte mit mehreren Relais werden zu einzelnen Matter-Geräten (`Name 1`, `Name 2`, …), weil `matterbridge-mqtt` noch keine zusammengesetzten Geräte kann.
 - Erkennt Lampen automatisch am Namen (Schlüsselwörter wie `licht`, `beleuchtung`, `lampe`). Alles andere wird als Steckdose angelegt.
 - Schalten in beide Richtungen, auch wenn ein Gerät direkt an Tasmota oder in ioBroker geschaltet wird.
@@ -15,7 +15,7 @@ Das Skript liest die Geräte aus dem ioBroker-Adapter `sonoff.x` und legt sie in
 
 ## Voraussetzungen
 
-- ioBroker mit Adapter `sonoff.x` (Tasmota-Geräte)
+- ioBroker mit Adapter `sonoff.x` **ab Version 4.0.0**. Erst ab dieser Version legt der Adapter die MAC-Adresse als Datenpunkt `INFO.Mac` ab (zusammen mit weiteren Netzwerk- und Firmware-Infos). Das Skript erkennt die Geräte darüber und bildet aus der MAC die Geräte-ID, ohne den Datenpunkt findet es kein Gerät.
 - ioBroker-MQTT-Adapter, der mit dem Broker von `matterbridge-mqtt` verbunden ist (Client-Instanz, `mqtt.x`)
 - Matterbridge **3.11.0 oder neuer** mit dem Plugin `matterbridge-mqtt` (Node.js 22.13, 24 oder 26)
 - Empfohlen: ein ioBroker-MQTT-Server als Broker (für die Neustart-Erkennung, siehe unten)
@@ -43,7 +43,7 @@ Alle Einstellungen stehen im Block `CONFIG` am Anfang des Skripts.
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `sonoffAdapter` | `sonoff.0` | Instanz des Sonoff-Adapters |
-| `mqttAdapter` | `mqtt.1` | MQTT-Client-Instanz, über die gesendet wird, und deren States die Schaltbefehle liefern |
+| `mqttAdapter` | `mqtt.1` | MQTT-Client-Instanz. Gesendet wird per `sendTo`, es wird nicht auf Datenpunkte dieser Instanz geschrieben. Gelesen werden nur ihre Datenpunkte `<instanz>.matterbridge.<id>.write.root` mit den Schaltbefehlen |
 | `baseTopic` | `matterbridge` | Muss zur Plugin-Einstellung `topic` passen, einstufig |
 | `defaultDeviceType` | `OnOffPlugInUnit` | Typ für alle Geräte ohne Treffer bei der Lampenerkennung (Steckdose) |
 | `lightKeywords` | `licht`, `beleuchtung`, `lampe`, `leuchte`, `light`, `lamp` | Steht eines davon im Gerätenamen (Groß-/Kleinschreibung egal), wird das Gerät als Lampe angelegt |
@@ -70,7 +70,7 @@ Das Plugin legt Geräte über drei Nachrichten an, die pro Gerät unter `matterb
 2. `subscribe`: Das Gerät möchte Änderungen von Matter erhalten (`OnOff.onOff`).
 3. `state`: aktueller Schaltzustand und Erreichbarkeit.
 
-Schaltbefehle kommen auf `matterbridge/<id>/write/root` zurück und landen als State der MQTT-Client-Instanz im Skript, das sie auf das Relais im Sonoff-Adapter schreibt. Rückmeldungen, die nur den eigenen Zustand wiedergeben, werden erkannt und ignoriert, damit nichts doppelt schaltet.
+Die drei Nachrichten werden per `sendTo` (`sendMessage2Client`) über die MQTT-Client-Instanz gesendet, es wird dabei nichts auf Datenpunkte der Instanz geschrieben. Schaltbefehle kommen auf `matterbridge/<id>/write/root` zurück. Die Client-Instanz legt dafür den Datenpunkt `<instanz>.matterbridge.<id>.write.root` an, auf den das Skript reagiert und den Befehl auf das Relais im Sonoff-Adapter schreibt. Rückmeldungen, die nur den eigenen Zustand wiedergeben, werden erkannt und ignoriert, damit nichts doppelt schaltet.
 
 Das Skript sendet mit `sendTo` über die MQTT-Client-Instanz, und `sendTo` kann das Retain-Flag nicht zuverlässig setzen. Der Broker merkt sich die Nachrichten deshalb nicht, und das Plugin braucht nach einem Neustart von Matterbridge `config` und `subscribe` neu. Das Skript sendet darum alles:
 
@@ -85,8 +85,7 @@ Die Nachrichten gehen einzeln mit kurzer Pause raus. In Tests gingen sonst bei v
 - **Namen:** Matter erlaubt für den Gerätenamen höchstens 32 Byte. Längere Namen werden gekürzt.
 - **Log in Matterbridge:** Bei jedem erneuten Senden meldet Matterbridge für schon angelegte Geräte den Error `Device with name … is already registered`. Das ist harmlos.
 - **Gerätetyp ändern:** Das Plugin ändert ein schon angelegtes Gerät nicht. Nach einem Typwechsel Matterbridge neu starten. Manche Smart-Home-Systeme merken sich den Typ, dann das Gerät dort entfernen und neu hinzufügen.
-- **Altlasten:** Läuft daneben noch das Plugin `matterbridge-zigbee2mqtt` mit denselben Geräten, blockieren sich die gleichen Namen gegenseitig. Das alte Plugin deaktivieren oder die Tasmota-Geräte dort ausschließen.
-- **Neue IDs:** Die Geräte haben eigene IDs (`tasmota_<MAC>_<Relais>`). Wer vom alten Zigbee2MQTT-Skript umsteigt, muss Szenen und Automationen im Smart-Home-System neu zuordnen.
+- **IDs und Namen:** Die Geräte-ID (`tasmota_<MAC>_<Relais>`) entsteht aus der MAC-Adresse und bleibt stabil. Der angezeigte Name ist der Gerätename aus dem Sonoff-Adapter. Matter verlangt eindeutige Namen: Gibt es einen Namen schon in Matterbridge, meldet das Plugin `already registered` und legt das Gerät nicht an.
 - **Alte Schaltbefehle:** Der ioBroker-MQTT-Server kann den zuletzt gespeicherten Schaltbefehl beim Verbinden erneut ausliefern. Das Skript ignoriert Befehle, bis alle Geräte gesendet sind.
 
 ## Lizenz
