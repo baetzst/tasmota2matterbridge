@@ -91,4 +91,4 @@ Die Nachrichten gehen einzeln mit kurzer Pause raus. In Tests gingen sonst bei v
 
 ## Lizenz
 
-MIT, siehe Kopfzeile des Skripts.
+MIT, siehe [LICENSE](LICENSE).
