@@ -46,6 +46,7 @@ Alle Einstellungen stehen im Block `CONFIG` am Anfang des Skripts.
 | `deviceTypes` | `{}` | Feste Zuordnung pro Gerät oder Relais, hat Vorrang vor der Erkennung, z. B. `{ 'Mueckenstecker': 'OnOffPlugInUnit', 'Dual_1': 'OnOffLight' }` |
 | `pluginClientId` | `matterbridge-mqtt` | Muss zur Plugin-Einstellung `clientId` passen. Das Skript prüft, ob dieser Name in der Clientliste (`info.connection`) der MQTT-Instanz auftaucht. Leer lassen schaltet die Neustart-Erkennung aus |
 | `republishMinutes` | `5` | Alles zusätzlich alle N Minuten neu senden (`0` = aus) |
+| `retain` | `false` | Nachrichten mit Retain-Flag senden. Ungetestet, gedacht für einen externen Broker (siehe unten) |
 | `publishDelayMs` | `150` | Pause zwischen den MQTT-Nachrichten |
 | `removeAll` | `false` | Einmalig auf `true`: entfernt alle vom Skript angelegten Geräte (danach wieder auf `false`) |
 | `debug` | `false` | Ausführliche Logs, jede gesendete Nachricht und jeder Durchlauf |
@@ -66,13 +67,23 @@ Das Plugin legt Geräte über drei Nachrichten an, die pro Gerät unter `matterb
 
 Die drei Nachrichten werden per `sendTo` (`sendMessage2Client`) über die MQTT-Instanz gesendet, es wird dabei nichts auf Datenpunkte der Instanz geschrieben. Schaltbefehle kommen auf `matterbridge/<id>/write/root` zurück. Der MQTT-Server legt dafür den Datenpunkt `<instanz>.matterbridge.<id>.write.root` an, auf den das Skript reagiert und den Befehl auf das Relais im Sonoff-Adapter schreibt. Rückmeldungen, die nur den eigenen Zustand wiedergeben, werden erkannt und ignoriert, damit nichts doppelt schaltet.
 
-Das Skript sendet mit `sendTo` über die MQTT-Instanz, und `sendTo` kann das Retain-Flag nicht zuverlässig setzen. Der Broker merkt sich die Nachrichten deshalb nicht, und das Plugin braucht nach einem Neustart von Matterbridge `config` und `subscribe` neu. Das Skript sendet darum alles:
+Das Skript sendet mit `sendTo` über die MQTT-Instanz, standardmäßig ohne Retain-Flag. Der Broker merkt sich die Nachrichten deshalb nicht, und das Plugin braucht nach einem Neustart von Matterbridge `config` und `subscribe` neu. Das Skript sendet darum alles:
 
 - beim Start,
 - sobald das Plugin neu mit dem Broker verbunden ist (Neustart-Erkennung über `info.connection` der MQTT-Instanz),
 - zusätzlich alle `republishMinutes` Minuten als Sicherheitsnetz.
 
 Die Nachrichten gehen einzeln mit kurzer Pause raus. In Tests gingen sonst bei vielen Geräten auf einmal Nachrichten im ioBroker-MQTT-Server verloren.
+
+## Externer Broker
+
+Statt dem ioBroker-MQTT-Server lässt sich auch ein externer Broker (z. B. Mosquitto) verwenden. Getestet ist bisher nur der ioBroker-Server. Dann gilt:
+
+- Das Plugin `matterbridge-mqtt` verbindet sich mit dem externen Broker (`host`, `port`).
+- In ioBroker braucht es eine MQTT-Instanz im **Client-Modus**, die mit demselben Broker verbunden ist. Ihr Name kommt in `mqttAdapter`.
+- Beim Client unter „Subscribe patterns“ eintragen: `matterbridge/+/write/root`. Darüber kommen die Schaltbefehle zurück.
+- `pluginClientId` auf `''` setzen. Beim Client ist `info.connection` nur ein Verbunden-Flag ohne Clientliste, die Neustart-Erkennung funktioniert also nicht. Nach einem Neustart von Matterbridge kommen die Geräte dann spätestens nach `republishMinutes` zurück.
+- Optional `retain: true` ausprobieren. Ein externer Broker liefert gespeicherte Nachrichten beim Verbinden zuverlässig aus, das Plugin würde `config`, `subscribe` und `state` dann auch ohne erneutes Senden bekommen. Ob `sendTo` das Retain-Flag bei dir tatsächlich setzt, ist ungetestet. Prüfen lässt es sich z. B. mit einem Abonnement des Topics `matterbridge/#` nach dem Senden und einem Neustart von Matterbridge.
 
 ## Hinweise
 

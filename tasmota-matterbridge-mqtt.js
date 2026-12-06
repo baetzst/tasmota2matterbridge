@@ -9,9 +9,12 @@
  * - ioBroker MQTT adapter (mqtt.x) in server mode, used as broker by matterbridge-mqtt
  * - Matterbridge >= 3.11.0 with plugin matterbridge-mqtt
  *
- * sendTo cannot set the retain flag, so the broker does not keep config/subscribe/state.
- * The script therefore publishes everything again at start, when the plugin reconnects
- * to the broker and (optionally) at an interval.
+ * By default the messages are sent without the retain flag, so the broker does not keep
+ * config/subscribe/state. The script therefore publishes everything again at start, when the
+ * plugin reconnects to the broker and (optionally) at an interval.
+ * External broker (e.g. Mosquitto): use an ioBroker MQTT adapter instance in client mode as
+ * mqttAdapter, add the subscribe pattern matterbridge/+/write/root there, set pluginClientId to ''
+ * and optionally try retain: true (untested).
  */
 
 // ==================== CONFIGURATION ====================
@@ -32,6 +35,7 @@ const CONFIG = {
     // Detect a Matterbridge restart: the plugin shows up in the client list of the MQTT server (state info.connection)
     pluginClientId: 'matterbridge-mqtt',     // = plugin setting "clientId" (set it there!), '' = off
     republishMinutes: 5,                     // republish everything every N minutes (0 = off)
+    retain: false,                           // send with the retain flag (untested, mainly for an external broker)
     publishDelayMs: 150,                     // pause between MQTT messages
 
     removeAll: false,                        // true = remove all devices created by this script (empty config)
@@ -124,7 +128,7 @@ let queue = Promise.resolve();
 function publish(topic, payload) {
     const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
     queue = queue.then(() => {
-        sendTo(CONFIG.mqttAdapter, 'sendMessage2Client', { topic: topic, message: text });
+        sendTo(CONFIG.mqttAdapter, 'sendMessage2Client', { topic: topic, message: text, retain: CONFIG.retain });
         logDebug(`Publish ${topic} ${text}`);
         return sleep(CONFIG.publishDelayMs);
     });
